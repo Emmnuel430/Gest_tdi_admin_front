@@ -340,14 +340,23 @@ const PageForm = ({
                         <select
                           className="form-control"
                           value={sub.type || "classique"}
-                          onChange={(e) =>
+                          onChange={(e) => {
+                            const nextType = e.target.value;
                             handleSubsectionChange(
                               sIndex,
                               subIndex,
                               "type",
-                              e.target.value,
-                            )
-                          }
+                              nextType,
+                            );
+                            if (nextType !== "ressource") {
+                              handleSubsectionChange(
+                                sIndex,
+                                subIndex,
+                                "link",
+                                "",
+                              );
+                            }
+                          }}
                         >
                           <option value="classique">Classique</option>
                           <option value="produit">Produit</option>
@@ -366,25 +375,20 @@ const PageForm = ({
                             type="text"
                             className="form-control"
                             placeholder="Ex : https://drive.google.com/..."
-                            value={sub.link || ""}
+                            value={
+                              sub.link &&
+                              sub.link !== "null" &&
+                              sub.link !== "undefined"
+                                ? sub.link
+                                : ""
+                            }
                             onChange={(e) => {
-                              const value = e.target.value;
-
                               handleSubsectionChange(
                                 sIndex,
                                 subIndex,
                                 "link",
-                                value,
+                                e.target.value,
                               );
-
-                              if (sub.type !== "ressource") {
-                                handleSubsectionChange(
-                                  sIndex,
-                                  subIndex,
-                                  "link",
-                                  "",
-                                );
-                              }
                             }}
                           />
                         </div>
