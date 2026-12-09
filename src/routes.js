@@ -55,6 +55,7 @@ const TsedakaList = lazy(() => import("./pages/tsdakas/TsedakaList"));
 const ContentManagerAdherent = lazy(() => import("./pages/adherents/ContentManagerAdherent"));
 const PaymentCallback = lazy(() => import("./pages/payments/PaymentCallback"));
 const PaymentSuccess = lazy(() => import("./pages/payments/PaymentSuccess"));
+const ManualPaymentAdherent = lazy(() => import("./pages/payments/ManualPaymentAdherent"));
 
 const AppRoutes = () => {
   return (
@@ -109,6 +110,10 @@ const AppRoutes = () => {
         <Route
           path="/adherent/profil"
           element={<ProtectedAdherent Cmp={ProfilAdherent} />}
+        />
+        <Route
+          path="/adherent/paiement"
+          element={<ProtectedAdherent Cmp={ManualPaymentAdherent} />}
         />
         <Route path="/payment/callback" element={<PaymentCallback />} />
         <Route path="/payment/success" element={<PaymentSuccess />} />

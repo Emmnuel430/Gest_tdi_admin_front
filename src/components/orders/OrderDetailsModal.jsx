@@ -14,7 +14,7 @@ import { useToast } from "../../context/ToastContext";
 import { useFetchWithToken } from "../../hooks/useFetchWithToken";
 import ConfirmPopup from "../Layout/ConfirmPopup";
 
-const OrderDetailsModal = ({ order }) => {
+const OrderDetailsModal = ({ order, onOrderUpdated }) => {
   // console.log(order.metadata);
 
   /**************************************************************************
@@ -43,6 +43,7 @@ const OrderDetailsModal = ({ order }) => {
   // Suivi de la commande et réexpédition des ressources bibliothèque
   const [currentOrder, setCurrentOrder] = useState(order);
   const [showResendModal, setShowResendModal] = useState(false);
+  const [showConfirmPaymentModal, setShowConfirmPaymentModal] = useState(false);
   const [resendEmail, setResendEmail] = useState(order?.email || "");
   const [isResending, setIsResending] = useState(false);
 
@@ -76,11 +77,36 @@ const OrderDetailsModal = ({ order }) => {
       setShowResendModal(false);
       if (data.data) {
         setCurrentOrder(data.data);
+        if (onOrderUpdated) onOrderUpdated(data.data);
       }
     } catch (err) {
-      showToast(err.message, "error");
+      showToast(err.message, "danger");
     } finally {
       setIsResending(false);
+    }
+  };
+
+  const handleConfirmOrderPayment = async () => {
+    try {
+      const res = await fetchWithToken(
+        `${process.env.REACT_APP_API_BASE_URL}/orders/${currentOrder.id}/confirm-payment`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+        },
+      );
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.message || "Erreur lors de la validation du paiement");
+      }
+      showToast(data.message || "Paiement validé et email envoyé !", "success");
+      setShowConfirmPaymentModal(false);
+      if (data.data) {
+        setCurrentOrder(data.data);
+        if (onOrderUpdated) onOrderUpdated(data.data);
+      }
+    } catch (err) {
+      showToast(err.message, "danger");
     }
   };
 
@@ -455,6 +481,74 @@ const OrderDetailsModal = ({ order }) => {
         </Row>
       )}
 
+      {/* 💳 STATUT PAIEMENT MOBILE MONEY & DÉCLENCHEMENT EMAIL */}
+      {(() => {
+        const tx = currentOrder.transactions?.[0];
+        if (!tx) return null;
+        const meta = tx.metadata || {};
+        return (
+          <Row className="mb-3">
+            <Col md={12}>
+              <div className="p-3 border rounded bg-body-tertiary shadow-sm">
+                <div className="d-flex justify-content-between align-items-center flex-wrap gap-2">
+                  <div>
+                    <label className="text-muted small text-uppercase fw-bold d-block mb-1">
+                      Règlement Mobile Money
+                    </label>
+                    <div className="d-flex align-items-center flex-wrap gap-2">
+                      <Badge
+                        bg={
+                          tx.status === "success"
+                            ? "success"
+                            : tx.status === "failed"
+                              ? "danger"
+                              : "warning"
+                        }
+                        text={tx.status === "pending" ? "dark" : undefined}
+                        className="fs-6"
+                      >
+                        {tx.status === "success"
+                          ? "✓ Paiement confirmé"
+                          : tx.status === "failed"
+                            ? "✕ Paiement rejeté"
+                            : "⏳ Paiement en attente de vérification"}
+                      </Badge>
+                      {meta.mobile_money_operator_label && (
+                        <span className="small text-body">
+                          Opérateur :{" "}
+                          <strong>{meta.mobile_money_operator_label}</strong>
+                        </span>
+                      )}
+                      {meta.payer_phone && (
+                        <span className="small text-body font-monospace">
+                          • Émetteur : <strong>{meta.payer_phone}</strong>
+                        </span>
+                      )}
+                      {meta.operator_reference && (
+                        <span className="small text-muted font-monospace">
+                          • Réf SMS : <strong>{meta.operator_reference}</strong>
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  {tx.status === "pending" && (
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-success d-inline-flex align-items-center gap-2 shadow-sm"
+                      onClick={() => setShowConfirmPaymentModal(true)}
+                    >
+                      <i className="fas fa-check-circle"></i>
+                      Valider le paiement &amp; Envoyer mail / ressources
+                    </button>
+                  )}
+                </div>
+              </div>
+            </Col>
+          </Row>
+        );
+      })()}
+
       {/* 📚 SUIVI ET RÉEXPÉDITION DES RESSOURCES NUMÉRIQUES (BIBLIOTHÈQUE) */}
       <Row className="mb-3">
         <Col md={12}>
@@ -738,6 +832,26 @@ const OrderDetailsModal = ({ order }) => {
               </tbody>
             </table>
           </div>
+        }
+      />
+
+      {/* Modal de validation du paiement Mobile Money */}
+      <ConfirmPopup
+        show={showConfirmPaymentModal}
+        onClose={() => setShowConfirmPaymentModal(false)}
+        onConfirm={handleConfirmOrderPayment}
+        title="Valider le paiement Mobile Money"
+        btnClass="success"
+        confirmText="Valider & Envoyer l'email"
+        cancelText="Annuler"
+        body={
+          <p className="mb-0">
+            Confirmez-vous la réception du transfert Mobile Money pour la
+            commande <code>{currentOrder.reference}</code> ? Le mail de
+            confirmation (incluant les éventuelles ressources numériques de la
+            bibliothèque) sera immédiatement envoyé à{" "}
+            <strong>{currentOrder.email}</strong>.
+          </p>
         }
       />
 

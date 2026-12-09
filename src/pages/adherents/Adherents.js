@@ -12,7 +12,9 @@ import AdhModalComponent from "../../components/adherents/AdhModalComponent";
 import { useToast } from "../../context/ToastContext";
 import { useCrudUI } from "../../hooks/useCrudUI";
 import { useAdherents } from "../../hooks/useAdherents";
-import AdherentsTable from "../../components/adherents/AdherentsTable";
+import AdherentsTable, {
+  getPendingAdherentTx,
+} from "../../components/adherents/AdherentsTable";
 import { useFetchWithToken } from "../../hooks/useFetchWithToken";
 
 const AdherentsPage = () => {
@@ -25,17 +27,22 @@ const AdherentsPage = () => {
     setSortedAdherents,
     loading,
     handleToggleValidate,
+    confirmAdherentPayment,
   } = useAdherents(showToast);
   const [searchQuery, setSearchQuery] = useState("");
   const [loadingProfile, setLoadingProfile] = useState(true);
+  const [paymentConfirmTarget, setPaymentConfirmTarget] = useState(null);
 
   const { ui, setUi, close, openDetails, openToggle } = useCrudUI();
 
   const [sortOption, setSortOption] = useState("");
 
-  // 🔍 filtre
-  const filtered = sortedAdherents
+  // 🔍 filtre (les paiements en attente ou actifs remontent facilement)
+  const filtered = [...sortedAdherents]
     .sort((a, b) => {
+      const aPending = getPendingAdherentTx(a) ? 1 : 0;
+      const bPending = getPendingAdherentTx(b) ? 1 : 0;
+      if (bPending !== aPending) return bPending - aPending;
       return b.is_active - a.is_active;
     })
     .filter((a) =>
@@ -50,12 +57,24 @@ const AdherentsPage = () => {
     close();
   };
 
+  const handleConfirmPayment = async () => {
+    if (!paymentConfirmTarget) return;
+    const { adherent, transaction } = paymentConfirmTarget;
+    const updated = await confirmAdherentPayment(
+      adherent.id,
+      transaction?.id || null,
+    );
+    if (updated && ui.data?.id === updated.id) {
+      setUi((prev) => ({ ...prev, data: updated }));
+    }
+    setPaymentConfirmTarget(null);
+  };
+
   const handleShowDetails = async (adherent) => {
-    // 1. On ouvre tout de suite avec les infos qu'on a déjà
+    setLoadingProfile(true);
     openDetails(adherent);
 
     try {
-      // 2. On lance le fetch en arrière-plan
       const response = await fetchWithToken(
         `${process.env.REACT_APP_API_BASE_URL}/adherents/${adherent.id}`,
       );
@@ -65,21 +84,16 @@ const AdherentsPage = () => {
       const data = await response.json();
       const fullData = data.data;
 
-      // 3. On enrichit ui.data manuellement
-      // On garde l'adherent actuel et on lui injecte le profile reçu
       setUi((prev) => ({
         ...prev,
         data: {
-          // On met à jour 'data'
-          ...prev.data, // On garde les infos de base (nom, id, etc.)
-          profile: fullData.profile, // On ajoute le profil
+          ...prev.data,
+          ...fullData,
+          profile: fullData.profile,
         },
       }));
-
-      // console.log(ui.data);
     } catch (err) {
       console.error("Erreur lors du chargement du profil:", err);
-      // Optionnel : ne pas bloquer l'utilisateur si le profil échoue
     } finally {
       setLoadingProfile(false);
     }
@@ -117,7 +131,10 @@ const AdherentsPage = () => {
             <AdherentsTable
               adherents={filtered}
               onShowDetails={handleShowDetails}
-              onToggleValidate={openToggle} // Ouvre le mode 'toggle' avec l'objet
+              onToggleValidate={openToggle}
+              onConfirmPayment={(adherent, transaction) =>
+                setPaymentConfirmTarget({ adherent, transaction })
+              }
             />
           </>
         )}
@@ -126,13 +143,16 @@ const AdherentsPage = () => {
       {/* DETAILS */}
       <Modal show={ui.mode === "details"} onHide={close} centered size="lg">
         <Modal.Header closeButton>
-          <Modal.Title>Détails</Modal.Title>
+          <Modal.Title>Détails de l&apos;adhérent</Modal.Title>
         </Modal.Header>
         <Modal.Body>
           {ui.data && (
             <AdhModalComponent
               selectedAdherent={ui.data}
               loading={loadingProfile}
+              onConfirmPayment={(adherent, transaction) =>
+                setPaymentConfirmTarget({ adherent, transaction })
+              }
             />
           )}
         </Modal.Body>
@@ -140,6 +160,28 @@ const AdherentsPage = () => {
           <Button onClick={close}>Fermer</Button>
         </Modal.Footer>
       </Modal>
+
+      {/* Validation paiement Mobile Money Adhérent */}
+      <ConfirmPopup
+        show={Boolean(paymentConfirmTarget)}
+        onClose={() => setPaymentConfirmTarget(null)}
+        onConfirm={handleConfirmPayment}
+        title="Valider le paiement Mobile Money de l'adhérent"
+        btnClass="success"
+        confirmText="Valider & Envoyer l'email"
+        body={
+          <p className="mb-0">
+            Confirmez-vous la réception du règlement Mobile Money de{" "}
+            <strong>
+              {paymentConfirmTarget?.adherent?.prenom}{" "}
+              {paymentConfirmTarget?.adherent?.nom}
+            </strong>{" "}
+            (réf. <code>{paymentConfirmTarget?.transaction?.reference}</code>) ?
+            Cela activera/mettra à jour son abonnement et lui enverra
+            automatiquement son email de confirmation.
+          </p>
+        }
+      />
 
       {/* handleToggle */}
       <ConfirmPopup

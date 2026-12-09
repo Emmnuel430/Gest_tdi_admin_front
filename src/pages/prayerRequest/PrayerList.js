@@ -15,16 +15,17 @@ import { useCrudUI } from "../../hooks/useCrudUI";
 const PrayerList = () => {
   const { fetchWithToken } = useFetchWithToken();
   const { showToast } = useToast();
-  const { ui, close, openDetails, openDelete } = useCrudUI();
-  // États
+  const { ui, setUi, close, openDetails, openDelete } = useCrudUI();
+
   const [prayers, setPrayers] = useState([]);
   const [sortedPrayers, setSortedPrayers] = useState([]);
   const [sortOption, setSortOption] = useState("");
+  const [statusFilter, setStatusFilter] = useState("");
 
   const [loading, setLoading] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
+  const [validateTarget, setValidateTarget] = useState(null);
 
-  // Récupération des prières
   useEffect(() => {
     const fetchPrayers = async () => {
       setLoading(true);
@@ -35,12 +36,12 @@ const PrayerList = () => {
         if (!response.ok)
           throw new Error("Erreur lors de la récupération des demandes.");
         const data = await response.json();
-        setPrayers(data.data);
-        setSortedPrayers(data.data);
+        setPrayers(data.data || []);
+        setSortedPrayers(data.data || []);
       } catch (err) {
         showToast(
           "Impossible de charger les données : " + err.message,
-          "error",
+          "danger",
         );
       } finally {
         setLoading(false);
@@ -50,22 +51,72 @@ const PrayerList = () => {
     fetchPrayers();
   }, [showToast, fetchWithToken]);
 
-  // Recherche
-  const filteredPrayers = sortedPrayers.filter((prayer) =>
-    `${prayer.objet || ""} ${prayer.nom || ""} ${prayer.prenom || ""} ${prayer.email || ""}`
+  const syncUpdatedPrayer = (updated) => {
+    setPrayers((prev) =>
+      prev.map((p) => (p.id === updated.id ? updated : p)),
+    );
+    setSortedPrayers((prev) =>
+      prev.map((p) => (p.id === updated.id ? updated : p)),
+    );
+    if (ui.data?.id === updated.id) {
+      setUi((prev) => ({ ...prev, data: updated }));
+    }
+  };
+
+  const handleValidatePrayer = async () => {
+    if (!validateTarget) return;
+    try {
+      const response = await fetchWithToken(
+        `${process.env.REACT_APP_API_BASE_URL}/prayer-requests/${validateTarget.id}/validate`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+        },
+      );
+      const result = await response.json();
+      if (!response.ok) {
+        throw new Error(result.message || "Échec de la validation.");
+      }
+      if (result.data) {
+        syncUpdatedPrayer(result.data);
+      }
+      showToast(
+        result.message || "Demande de prière validée et email envoyé !",
+        "success",
+      );
+      setValidateTarget(null);
+    } catch (err) {
+      showToast(err.message || "Erreur lors de la validation.", "danger");
+    }
+  };
+
+  const handleResendConfirmation = async (prayer) => {
+    try {
+      const response = await fetchWithToken(
+        `${process.env.REACT_APP_API_BASE_URL}/prayer-requests/${prayer.id}/send-confirmation`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+        },
+      );
+      const result = await response.json();
+      if (!response.ok) {
+        throw new Error(result.message || "Échec de l'envoi.");
+      }
+      showToast(result.message || "Email renvoyé !", "success");
+    } catch (err) {
+      showToast(err.message || "Erreur lors du renvoi.", "danger");
+    }
+  };
+
+  const filteredPrayers = sortedPrayers.filter((prayer) => {
+    if (statusFilter === "validated" && !prayer.is_validated) return false;
+    if (statusFilter === "pending" && prayer.is_validated) return false;
+
+    return `${prayer.objet || ""} ${prayer.nom || ""} ${prayer.prenom || ""} ${prayer.email || ""}`
       .toLowerCase()
-      .includes(searchQuery.toLowerCase()),
-  );
-
-  // Détails
-  const handleShowPrayerDetails = (prayer) => {
-    openDetails(prayer);
-  };
-
-  // Suppression
-  const handleOpenModal = (prayer) => {
-    openDelete(prayer);
-  };
+      .includes(searchQuery.toLowerCase());
+  });
 
   const handleDelete = async () => {
     if (!ui.data) return;
@@ -81,10 +132,10 @@ const PrayerList = () => {
         setPrayers(updated);
         setSortedPrayers(updated);
       } else {
-        showToast("Échec de la suppression.", "error");
+        showToast("Échec de la suppression.", "danger");
       }
-    } catch (err) {
-      showToast("Une erreur est survenue lors de la suppression.", "error");
+    } catch {
+      showToast("Une erreur est survenue lors de la suppression.", "danger");
     } finally {
       close();
     }
@@ -110,6 +161,13 @@ const PrayerList = () => {
             <HeaderWithFilter
               title2="Demandes de Prière"
               main={prayers.length || null}
+              filter={statusFilter}
+              setFilter={setStatusFilter}
+              filterOptions={[
+                { label: "Tous les statuts", value: "" },
+                { label: "En attente", value: "pending" },
+                { label: "Validées", value: "validated" },
+              ]}
               sortOption={sortOption}
               setSortOption={setSortOption}
               dataList={prayers}
@@ -124,65 +182,85 @@ const PrayerList = () => {
                   <th>Objet</th>
                   <th>Montant</th>
                   <th>Statut</th>
-                  <th>Actions</th>
+                  <th className="text-center">Actions</th>
                 </tr>
               </thead>
               <tbody>
                 {filteredPrayers.length > 0 ? (
-                  filteredPrayers.map((prayer, index) => (
-                    <tr key={prayer.id || index}>
-                      <td className="fw-bold">{index + 1}</td>
-                      <td>
-                        <div className="fw-semibold">
-                          <span className="text-capitalize">
-                            {" "}
-                            {formatPrenom(prayer.prenom)}
-                          </span>{" "}
-                          {(prayer.nom || "").toUpperCase()}
-                        </div>
-                        <div className="text-muted small">{prayer.email}</div>
-                      </td>
-                      <td>{prayer.objet}</td>
-                      <td>
-                        <span className="fw-semibold">
-                          {prayer.transactions?.[0]?.amount
-                            ? `${parseFloat(prayer.transactions[0].amount).toLocaleString("fr-FR")} ${prayer.transactions[0].currency || "XOF"}`
-                            : "-"}
-                        </span>
-                      </td>
-                      <td>
-                        {prayer.is_validated ? (
-                          <span className="badge bg-success ms-2">Validée</span>
-                        ) : (
-                          <span className="badge bg-warning-outline border border-warning text-body ms-2">
-                            En attente
-                          </span>
-                        )}
-                      </td>
-                      <td>
-                        <div className="d-flex justify-content-center gap-2">
-                          {/* Valider l'inscription */}
-                          <button
-                            onClick={() => handleShowPrayerDetails(prayer)}
-                            className="btn btn-info btn-sm me-2"
-                          >
-                            <i className="fas fa-eye"></i>
-                          </button>
-                          <Button
-                            variant="danger"
-                            size="sm"
-                            onClick={() => handleOpenModal(prayer)}
-                          >
-                            <i className="fas fa-trash"></i>
-                          </Button>
-                          {/* Autres actions possibles ici */}
-                        </div>
-                      </td>
-                    </tr>
-                  ))
+                  filteredPrayers.map((prayer, index) => {
+                    const tx = prayer.transactions?.[0];
+                    const operatorLabel =
+                      tx?.metadata?.mobile_money_operator_label;
+
+                    return (
+                      <tr key={prayer.id || index}>
+                        <td className="fw-bold">{index + 1}</td>
+                        <td>
+                          <div className="fw-semibold">
+                            <span className="text-capitalize">
+                              {formatPrenom(prayer.prenom)}
+                            </span>{" "}
+                            {(prayer.nom || "").toUpperCase()}
+                          </div>
+                          <div className="text-muted small">{prayer.email}</div>
+                        </td>
+                        <td>{prayer.objet}</td>
+                        <td>
+                          <div className="fw-semibold">
+                            {tx?.amount
+                              ? `${parseFloat(tx.amount).toLocaleString("fr-FR")} ${tx.currency || "XOF"}`
+                              : "-"}
+                          </div>
+                          {operatorLabel && (
+                            <span className="badge bg-body-tertiary text-body border small">
+                              {operatorLabel}
+                            </span>
+                          )}
+                        </td>
+                        <td>
+                          {prayer.is_validated ? (
+                            <span className="badge bg-success">Validée</span>
+                          ) : (
+                            <span className="badge bg-warning text-dark">
+                              En attente
+                            </span>
+                          )}
+                        </td>
+                        <td>
+                          <div className="d-flex justify-content-center gap-2">
+                            {!prayer.is_validated && (
+                              <Button
+                                variant="success"
+                                size="sm"
+                                onClick={() => setValidateTarget(prayer)}
+                                title="Valider le paiement & Envoyer l'email de confirmation"
+                              >
+                                <i className="fas fa-check"></i>
+                              </Button>
+                            )}
+                            <button
+                              onClick={() => openDetails(prayer)}
+                              className="btn btn-info btn-sm"
+                              title="Détails"
+                            >
+                              <i className="fas fa-eye"></i>
+                            </button>
+                            <Button
+                              variant="danger"
+                              size="sm"
+                              onClick={() => openDelete(prayer)}
+                              title="Supprimer"
+                            >
+                              <i className="fas fa-trash"></i>
+                            </Button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })
                 ) : (
                   <tr>
-                    <td colSpan="7" className="text-center text-muted py-4">
+                    <td colSpan="6" className="text-center text-muted py-4">
                       Aucune demande trouvée.
                     </td>
                   </tr>
@@ -192,7 +270,7 @@ const PrayerList = () => {
           </>
         )}
       </div>
-      {/*  */}
+
       <Modal show={ui.mode === "details"} onHide={close} centered size="lg">
         <Modal.Header closeButton>
           <Modal.Title>Détails de la Demande</Modal.Title>
@@ -200,7 +278,6 @@ const PrayerList = () => {
         <Modal.Body>
           {ui.data && (
             <div className="container">
-              {/* 👤 USER */}
               <div className="card mb-4 shadow-sm">
                 <div className="card-body">
                   <h6 className="text-muted mb-3">Utilisateur</h6>
@@ -222,7 +299,7 @@ const PrayerList = () => {
                     </div>
                     {ui.data.numero && (
                       <div>
-                        <div className="text-muted small">Numero</div>
+                        <div className="text-muted small">Numéro</div>
                         <div className="text-break">
                           {ui.data.numero || "-"}
                         </div>
@@ -232,7 +309,6 @@ const PrayerList = () => {
                 </div>
               </div>
 
-              {/* 📝 DEMANDE */}
               <div className="card mb-4 shadow-sm">
                 <div className="card-body">
                   <h6 className="text-muted mb-3">Demande</h6>
@@ -251,7 +327,6 @@ const PrayerList = () => {
                 </div>
               </div>
 
-              {/* 📊 STATUT */}
               <div className="card mb-4 shadow-sm">
                 <div className="card-body">
                   <h6 className="text-muted mb-3">Statut</h6>
@@ -262,7 +337,7 @@ const PrayerList = () => {
                       {ui.data.is_validated ? (
                         <span className="badge bg-success">Validée</span>
                       ) : (
-                        <span className="badge border border-warning text-warning">
+                        <span className="badge bg-warning text-dark">
                           En attente
                         </span>
                       )}
@@ -271,58 +346,84 @@ const PrayerList = () => {
                     <div>
                       <div className="text-muted small">Date</div>
                       <div>
-                        {format(
-                          new Date(ui.data.created_at),
-                          "dd/MM/yyyy HH:mm",
-                        )}
+                        {ui.data.created_at
+                          ? format(
+                              new Date(ui.data.created_at),
+                              "dd/MM/yyyy HH:mm",
+                            )
+                          : "-"}
                       </div>
                     </div>
                   </div>
                 </div>
               </div>
 
-              {/* 💳 TRANSACTION */}
               {ui.data.transactions?.length > 0 && (
                 <div className="card shadow-sm">
                   <div className="card-body">
-                    <h6 className="text-muted mb-3">Transaction</h6>
+                    <h6 className="text-muted mb-3">
+                      Transaction &amp; Mobile Money
+                    </h6>
 
-                    {ui.data.transactions.map((t) => (
-                      <div
-                        key={t.id}
-                        className="border rounded p-3 mb-2 bg-body"
-                      >
-                        <div className="d-flex justify-content-between align-items-center flex-wrap gap-2">
-                          <div>
-                            <div className="text-muted small">Référence</div>
-                            <CopyableField value={t.reference} />
-                          </div>
+                    {ui.data.transactions.map((t) => {
+                      const meta = t.metadata || {};
+                      return (
+                        <div
+                          key={t.id}
+                          className="border rounded p-3 mb-2 bg-body"
+                        >
+                          <div className="d-flex justify-content-between align-items-center flex-wrap gap-3">
+                            <div>
+                              <div className="text-muted small">Référence</div>
+                              <CopyableField value={t.reference} />
+                            </div>
 
-                          <div>
-                            <div className="text-muted small">Montant</div>
-                            <div className="fw-semibold">
-                              {parseFloat(t.amount).toLocaleString()}{" "}
-                              {t.currency}
+                            <div>
+                              <div className="text-muted small">Montant</div>
+                              <div className="fw-semibold">
+                                {parseFloat(t.amount).toLocaleString("fr-FR")}{" "}
+                                {t.currency || "XOF"}
+                              </div>
+                            </div>
+
+                            {meta.mobile_money_operator_label && (
+                              <div>
+                                <div className="text-muted small">
+                                  Opérateur
+                                </div>
+                                <div className="fw-semibold">
+                                  {meta.mobile_money_operator_label}
+                                </div>
+                              </div>
+                            )}
+
+                            {meta.payer_phone && (
+                              <div>
+                                <div className="text-muted small">
+                                  Tél. émetteur
+                                </div>
+                                <CopyableField value={meta.payer_phone} />
+                              </div>
+                            )}
+
+                            <div>
+                              <div className="text-muted small">Statut</div>
+                              <span
+                                className={`badge bg-${
+                                  t.status === "success"
+                                    ? "success"
+                                    : t.status === "failed"
+                                      ? "danger"
+                                      : "warning text-dark"
+                                }`}
+                              >
+                                {getStatusLabel(t.status)}
+                              </span>
                             </div>
                           </div>
-
-                          <div>
-                            <div className="text-muted small">Statut</div>
-                            <span
-                              className={`badge bg-${
-                                t.status === "success"
-                                  ? "success"
-                                  : t.status === "failed"
-                                    ? "danger"
-                                    : "warning"
-                              }`}
-                            >
-                              {getStatusLabel(t.status)}
-                            </span>
-                          </div>
                         </div>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 </div>
               )}
@@ -330,12 +431,47 @@ const PrayerList = () => {
           )}
         </Modal.Body>
         <Modal.Footer>
+          {ui.data &&
+            (!ui.data.is_validated ? (
+              <Button
+                variant="success"
+                onClick={() => setValidateTarget(ui.data)}
+              >
+                <i className="fas fa-check me-2"></i>
+                Valider &amp; Envoyer l&apos;email
+              </Button>
+            ) : (
+              <Button
+                variant="outline-primary"
+                onClick={() => handleResendConfirmation(ui.data)}
+              >
+                <i className="fas fa-paper-plane me-2"></i>
+                Renvoyer l&apos;email de confirmation
+              </Button>
+            ))}
           <Button variant="secondary" onClick={close}>
             Fermer
           </Button>
         </Modal.Footer>
       </Modal>
-      {/*  */}
+
+      <ConfirmPopup
+        show={Boolean(validateTarget)}
+        onClose={() => setValidateTarget(null)}
+        onConfirm={handleValidatePrayer}
+        title="Valider la demande de prière"
+        btnClass="success"
+        confirmText="Valider & Envoyer l'email"
+        body={
+          <p className="mb-0">
+            Confirmez-vous la réception du règlement Mobile Money pour la
+            demande de prière <strong>{validateTarget?.objet}</strong> ? Un
+            email de confirmation sera immédiatement transmis à{" "}
+            <strong>{validateTarget?.email}</strong>.
+          </p>
+        }
+      />
+
       <ConfirmPopup
         show={ui.mode === "delete"}
         onClose={close}

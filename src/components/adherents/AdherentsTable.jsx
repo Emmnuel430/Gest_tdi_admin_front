@@ -1,9 +1,21 @@
 import { Table, Button } from "react-bootstrap";
-// import { Link } from "react-router-dom";
 import { format } from "date-fns";
 import { formatPrenom } from "../../utils/useful";
 
-const AdherentsTable = ({ adherents, onShowDetails, onToggleValidate }) => {
+export const getPendingAdherentTx = (adherent) => {
+  if (adherent?.pending_transactions?.length > 0) {
+    return adherent.pending_transactions[0];
+  }
+  const subTxs = adherent?.active_subscription?.transactions || [];
+  return subTxs.find((t) => t.status === "pending") || null;
+};
+
+const AdherentsTable = ({
+  adherents,
+  onShowDetails,
+  onToggleValidate,
+  onConfirmPayment,
+}) => {
   return (
     <Table
       hover
@@ -24,15 +36,16 @@ const AdherentsTable = ({ adherents, onShowDetails, onToggleValidate }) => {
         {adherents.length > 0 ? (
           adherents.map((a, index) => {
             const sub = a.active_subscription;
+            const pendingTx = getPendingAdherentTx(a);
 
             return (
               <tr
                 key={a.id}
                 className={`border-bottom ${
-                  a.is_active ? "bg-body" : "bg-secondary text-muted"
+                  a.is_active ? "bg-body" : "bg-body-secondary text-muted"
                 }`}
                 style={{
-                  filter: a.is_active ? "none" : "blur(1px)",
+                  filter: a.is_active || pendingTx ? "none" : "blur(1px)",
                 }}
               >
                 {/* INDEX */}
@@ -42,10 +55,9 @@ const AdherentsTable = ({ adherents, onShowDetails, onToggleValidate }) => {
                 <td>
                   <div className="fw-semibold text-body" title={a.prenom}>
                     <span className="text-capitalize">
-                      {" "}
                       {formatPrenom(a.prenom)}
                     </span>{" "}
-                    {a.nom.toUpperCase()}
+                    {(a.nom || "").toUpperCase()}
                   </div>
                   <div className="small text-muted">{a.email}</div>
                 </td>
@@ -71,6 +83,14 @@ const AdherentsTable = ({ adherents, onShowDetails, onToggleValidate }) => {
                       Aucun abonnement
                     </span>
                   )}
+
+                  {pendingTx && (
+                    <div className="mt-1">
+                      <span className="badge bg-warning text-dark">
+                        ⏳ Paiement Mobile Money en attente
+                      </span>
+                    </div>
+                  )}
                 </td>
 
                 {/* EXPIRATION */}
@@ -87,6 +107,17 @@ const AdherentsTable = ({ adherents, onShowDetails, onToggleValidate }) => {
                 {/* ACTIONS */}
                 <td>
                   <div className="d-flex justify-content-center gap-2">
+                    {pendingTx && onConfirmPayment && (
+                      <Button
+                        size="sm"
+                        variant="success"
+                        onClick={() => onConfirmPayment(a, pendingTx)}
+                        title="Valider le paiement Mobile Money & Envoyer confirmation"
+                      >
+                        <i className="fas fa-check-double"></i>
+                      </Button>
+                    )}
+
                     {/* TOGGLE VALIDATION */}
                     <Button
                       size="sm"

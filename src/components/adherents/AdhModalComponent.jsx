@@ -3,7 +3,11 @@ import { format } from "date-fns";
 import { fr } from "date-fns/locale";
 import Loader from "../Layout/Loader";
 
-const AdhModalComponent = ({ selectedAdherent, loading }) => {
+const AdhModalComponent = ({
+  selectedAdherent,
+  loading,
+  onConfirmPayment,
+}) => {
   const formatDate = (date) =>
     date ? format(new Date(date), "dd MMM yyyy", { locale: fr }) : "-";
 
@@ -272,6 +276,67 @@ const AdhModalComponent = ({ selectedAdherent, loading }) => {
           />
         </div>
 
+        {/* ================= PAIEMENT MOBILE MONEY EN ATTENTE ================= */}
+        {(() => {
+          const pendingTx =
+            selectedAdherent?.pending_transactions?.[0] ||
+            selectedAdherent?.active_subscription?.transactions?.find(
+              (t) => t.status === "pending",
+            );
+          if (!pendingTx) return null;
+          const meta = pendingTx.metadata || {};
+          return (
+            <div className="p-3 mb-4 rounded border border-warning bg-body-tertiary">
+              <div className="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
+                <span className="fw-bold text-warning-emphasis small text-uppercase">
+                  <i className="fas fa-hourglass-half me-2"></i>
+                  Paiement Mobile Money en attente de validation
+                </span>
+                {onConfirmPayment && (
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-success"
+                    onClick={() =>
+                      onConfirmPayment(selectedAdherent, pendingTx)
+                    }
+                  >
+                    <i className="fas fa-check me-2"></i>
+                    Valider &amp; Envoyer l&apos;email
+                  </button>
+                )}
+              </div>
+              <div className="small text-body">
+                <div>
+                  <strong>Montant :</strong>{" "}
+                  {parseFloat(pendingTx.amount || 0).toLocaleString("fr-FR")}{" "}
+                  {pendingTx.currency || "XOF"} (réf.{" "}
+                  <code>{pendingTx.reference}</code>)
+                </div>
+                {meta.mobile_money_operator_label && (
+                  <div>
+                    <strong>Opérateur :</strong>{" "}
+                    {meta.mobile_money_operator_label}
+                  </div>
+                )}
+                {meta.payer_phone && (
+                  <div>
+                    <strong>Tél. émetteur :</strong>{" "}
+                    <span className="font-monospace">{meta.payer_phone}</span>
+                  </div>
+                )}
+                {meta.operator_reference && (
+                  <div>
+                    <strong>Réf. SMS :</strong>{" "}
+                    <span className="font-monospace">
+                      {meta.operator_reference}
+                    </span>
+                  </div>
+                )}
+              </div>
+            </div>
+          );
+        })()}
+
         {/* ================= ABONNEMENT ================= */}
         {selectedAdherent.active_subscription && (
           <div className="mb-3">
@@ -284,14 +349,14 @@ const AdhModalComponent = ({ selectedAdherent, loading }) => {
               const isStudent = plan?.is_student_plan;
 
               const hasRegistration = transactions.some(
-                (t) => t.payment_step === "registration",
+                (t) =>
+                  t.status === "success" && t.payment_step === "registration",
               );
               const paidMonths = transactions
-                .filter((t) =>
-                  [
-                    // "monthly",
-                    "installment",
-                  ].includes(t.payment_step),
+                .filter(
+                  (t) =>
+                    t.status === "success" &&
+                    ["installment"].includes(t.payment_step),
                 )
                 .map((t) => t.payment_index);
 
