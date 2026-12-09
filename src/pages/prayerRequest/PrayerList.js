@@ -11,6 +11,7 @@ import { useToast } from "../../context/ToastContext";
 import { formatPrenom, getStatusLabel } from "../../utils/useful";
 import CopyableField from "../../components/ui/CopyableField";
 import { useCrudUI } from "../../hooks/useCrudUI";
+import { PaymentProofLink } from "../../utils/paymentProof";
 
 const PrayerList = () => {
   const { fetchWithToken } = useFetchWithToken();
@@ -405,6 +406,10 @@ const PrayerList = () => {
                                 <CopyableField value={meta.payer_phone} />
                               </div>
                             )}
+
+                            <div>
+                              <PaymentProofLink metadata={meta} />
+                            </div>
 
                             <div>
                               <div className="text-muted small">Statut</div>

@@ -54,18 +54,33 @@ jest.mock("../context/ToastContext", () => ({
   }),
 }));
 
+jest.mock("../context/ThemeContext", () => ({
+  useTheme: () => ({
+    isDarkMode: false,
+  }),
+}));
+
+jest.mock("../hooks/useFetchWithToken", () => ({
+  useFetchWithToken: () => ({
+    fetchWithToken: jest.fn(),
+  }),
+}));
+
 import ManualPaymentAdherent from "../pages/payments/ManualPaymentAdherent";
 import AdhModalComponent from "../components/adherents/AdhModalComponent";
 import OrdersTable from "../components/orders/OrdersTable";
+import OrderDetailsModal from "../components/orders/OrderDetailsModal";
 
 describe("Flux Paiement Mobile Money Statique & Non-régression Backoffice", () => {
   beforeEach(() => {
     jest.clearAllMocks();
     sessionStorage.clear();
     process.env.REACT_APP_API_BASE_URL = "http://localhost:8000/api";
+    process.env.REACT_APP_API_BASE_URL_STORAGE =
+      "http://localhost:8000/storage";
   });
 
-  test("affiche les 3 opérateurs Mobile Money officiels et soumet la déclaration confirm-manual", async () => {
+  test("affiche les 3 images officielles OM/Wave/MTN sans coche et exige la capture du dépôt", async () => {
     sessionStorage.setItem(
       "adherent_manual_payment",
       JSON.stringify({
@@ -117,16 +132,30 @@ describe("Flux Paiement Mobile Money Statique & Non-régression Backoffice", () 
     expect(screen.getAllByText("05 02 74 97 97").length).toBeGreaterThanOrEqual(
       2,
     );
-    expect(screen.getByText("TDI-20261209-ADH001")).toBeInTheDocument();
-    expect(screen.getByText(/fin janvier 2027/i)).toBeInTheDocument();
+    expect(screen.getByAltText("Orange Money")).toHaveAttribute(
+      "src",
+      "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcQUttMlwmTteyjmEHoRH5jVwT_794DIsGj4utMqti_UYclpjEVc2Zv_hfm8&s=10",
+    );
+    expect(screen.getByAltText("Wave")).toHaveAttribute(
+      "src",
+      "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcSjJdGOjqgRyXhTKWxND-iayiQAvlUpZ7yUEoaj9bSWbzFbs7QcWGL803Y&s=10",
+    );
+    expect(screen.getByAltText("MTN Mobile Money")).toHaveAttribute(
+      "src",
+      "https://www.uniwax.com/media/contentmanager/content/okmtnok.jpg",
+    );
 
-    fireEvent.click(screen.getByTestId("operator-card-wave"));
+    const submitBtn = screen.getByTestId("confirm-manual-payment-btn");
+    expect(submitBtn).toBeDisabled();
 
-    fireEvent.change(screen.getByLabelText(/Référence SMS/i), {
-      target: { value: "WAVE-REF-777" },
+    const fileInput = screen.getByLabelText(/Capture d'écran du dépôt/i);
+    const fakeScreenshot = new File(["fake-img-bytes"], "depot-wave.png", {
+      type: "image/png",
     });
+    fireEvent.change(fileInput, { target: { files: [fakeScreenshot] } });
 
-    fireEvent.click(screen.getByTestId("confirm-manual-payment-btn"));
+    expect(submitBtn).not.toBeDisabled();
+    fireEvent.click(submitBtn);
 
     await waitFor(() => {
       expect(global.fetch).toHaveBeenCalledTimes(1);
@@ -134,13 +163,84 @@ describe("Flux Paiement Mobile Money Statique & Non-régression Backoffice", () 
 
     const [calledUrl, calledOpts] = global.fetch.mock.calls[0];
     expect(calledUrl).toBe("http://localhost:8000/api/payments/confirm-manual");
-    const sentBody = JSON.parse(calledOpts.body);
-    expect(sentBody.operator).toBe("wave");
-    expect(sentBody.payer_phone).toBe("0701020304");
-    expect(sentBody.operator_reference).toBe("WAVE-REF-777");
+    expect(calledOpts.body).toBeInstanceOf(FormData);
+    expect(calledOpts.body.get("payer_phone")).toBe("0701020304");
+    expect(calledOpts.body.get("proof")).toBe(fakeScreenshot);
     expect(mockNavigate).toHaveBeenCalledWith(
       "/payment/success?mode=manual&ref=TDI-20261209-ADH001",
     );
+  });
+
+  test("OrderDetailsModal masque la section Ressources Bibliothèque pour un achat purement Boutique et l'affiche pour la Bibliothèque", () => {
+    const boutiqueOnlyOrder = {
+      id: 10,
+      reference: "TDI-BOUT-ONLY",
+      nom: "Gad",
+      email: "gad@example.com",
+      status: "pending",
+      resource_delivery_status: "not_applicable",
+      metadata: {
+        cart_details: [
+          {
+            product_id: 5,
+            title: "Kippa Brodée",
+            price: 3000,
+            quantity: 1,
+            type: "produit",
+            itemFrom: "boutique",
+            has_digital_link: false,
+          },
+        ],
+      },
+      transactions: [
+        {
+          id: 99,
+          reference: "TDI-BOUT-ONLY",
+          amount: 3000,
+          currency: "XOF",
+          status: "pending",
+          metadata: {
+            payment_method: "mobile_money",
+            payer_phone: "0700000000",
+            payment_proof_path: "payment-proofs/2026/12/proof.jpg",
+          },
+        },
+      ],
+    };
+
+    const { rerender } = render(<OrderDetailsModal order={boutiqueOnlyOrder} />);
+
+    expect(
+      screen.queryByText(/Livraison des Ressources Numériques \(Bibliothèque\)/i),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByText(/Voir la capture du dépôt/i),
+    ).toBeInTheDocument();
+
+    const libraryOrder = {
+      ...boutiqueOnlyOrder,
+      id: 11,
+      reference: "TDI-BIBLIO-01",
+      resource_delivery_status: "pending",
+      metadata: {
+        cart_details: [
+          {
+            product_id: 8,
+            title: "Tehilim PDF",
+            price: 4000,
+            quantity: 1,
+            type: "ressource",
+            itemFrom: "bibliotheque",
+            has_digital_link: true,
+          },
+        ],
+      },
+    };
+
+    rerender(<OrderDetailsModal order={libraryOrder} />);
+    expect(
+      screen.getByText(/Livraison des Ressources Numériques \(Bibliothèque\)/i),
+    ).toBeInTheDocument();
   });
 
   test("AdhModalComponent ne compte pas une mensualité pending comme payée et permet sa validation", () => {
@@ -184,8 +284,8 @@ describe("Flux Paiement Mobile Money Statique & Non-régression Backoffice", () 
             amount: 5000,
             currency: "XOF",
             metadata: {
-              mobile_money_operator_label: "Wave",
               payer_phone: "0502001122",
+              payment_proof_path: "payment-proofs/2026/12/mens.jpg",
             },
           },
         ],
@@ -212,7 +312,6 @@ describe("Flux Paiement Mobile Money Statique & Non-régression Backoffice", () 
   });
 
   test("OrdersTable affiche le statut de paiement en attente sans crasher si transactions est vide", () => {
-    const openConfirmPayment = jest.fn();
     const orders = [
       {
         id: 1,
@@ -228,7 +327,7 @@ describe("Flux Paiement Mobile Money Statique & Non-régression Backoffice", () 
             amount: 4000,
             currency: "XOF",
             status: "pending",
-            metadata: { mobile_money_operator_label: "Orange Money" },
+            metadata: {},
           },
         ],
       },
@@ -249,11 +348,10 @@ describe("Flux Paiement Mobile Money Statique & Non-régression Backoffice", () 
         orders={orders}
         openStatus={jest.fn()}
         openDetails={jest.fn()}
-        openConfirmPayment={openConfirmPayment}
+        openConfirmPayment={jest.fn()}
       />,
     );
 
     expect(screen.getAllByText("Paiement en attente").length).toBe(2);
-    expect(screen.getByText("Orange Money")).toBeInTheDocument();
   });
 });

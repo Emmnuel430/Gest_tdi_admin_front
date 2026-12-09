@@ -17,6 +17,7 @@ import {
 import CopyableField from "../../components/ui/CopyableField";
 import { useCrudUI } from "../../hooks/useCrudUI";
 import { useTheme } from "../../context/ThemeContext";
+import { PaymentProofLink } from "../../utils/paymentProof";
 
 const getDonationTx = (donation) =>
   donation?.transaction ||
@@ -439,14 +440,9 @@ const TsedakaList = () => {
                                 <CopyableField value={meta.payer_phone} />
                               </div>
                             )}
-                            {meta.operator_reference && (
-                              <div>
-                                <div className="text-muted small">Réf. SMS</div>
-                                <CopyableField
-                                  value={meta.operator_reference}
-                                />
-                              </div>
-                            )}
+                            <div>
+                              <PaymentProofLink metadata={meta} />
+                            </div>
                           </div>
                         </div>
                       </div>

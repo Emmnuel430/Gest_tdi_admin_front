@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Row, Col, Card, Badge, Form, Button } from "react-bootstrap";
 import Layout from "../../components/Layout/LayoutAdherent";
@@ -26,6 +26,13 @@ const DEFAULT_OPERATORS = [
   },
 ];
 
+const OPERATOR_LOGOS = {
+  orange_money:
+    "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcQUttMlwmTteyjmEHoRH5jVwT_794DIsGj4utMqti_UYclpjEVc2Zv_hfm8&s=10",
+  wave: "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcSjJdGOjqgRyXhTKWxND-iayiQAvlUpZ7yUEoaj9bSWbzFbs7QcWGL803Y&s=10",
+  mtn_momo: "https://www.uniwax.com/media/contentmanager/content/okmtnok.jpg",
+};
+
 const STEP_LABELS = {
   installment: "Règlement de mensualité étudiante",
   monthly: "Renouvellement mensuel d'abonnement",
@@ -33,47 +40,7 @@ const STEP_LABELS = {
   full: "Règlement d'abonnement",
 };
 
-const OperatorBadge = ({ code }) => {
-  if (code === "orange_money") {
-    return (
-      <div className="d-flex align-items-center gap-2">
-        <span
-          className="d-inline-flex align-items-center justify-content-center rounded px-2 py-1 fw-bold"
-          style={{ backgroundColor: "#FF7900", color: "#111827", fontSize: "0.8rem" }}
-        >
-          OM
-        </span>
-        <span className="fw-bold text-body">Orange Money</span>
-      </div>
-    );
-  }
-
-  if (code === "wave") {
-    return (
-      <div className="d-flex align-items-center gap-2">
-        <span
-          className="d-inline-flex align-items-center justify-content-center rounded px-2 py-1 fw-bold"
-          style={{ backgroundColor: "#1DC4FF", color: "#ffffff", fontSize: "0.8rem" }}
-        >
-          Wave
-        </span>
-        <span className="fw-bold text-body">Wave</span>
-      </div>
-    );
-  }
-
-  return (
-    <div className="d-flex align-items-center gap-2">
-      <span
-        className="d-inline-flex align-items-center justify-content-center rounded px-2 py-1 fw-bold"
-        style={{ backgroundColor: "#FFCC00", color: "#111827", fontSize: "0.8rem" }}
-      >
-        MTN
-      </span>
-      <span className="fw-bold text-body">MTN MoMo</span>
-    </div>
-  );
-};
+const MAX_PROOF_SIZE_BYTES = 5 * 1024 * 1024; // 5 Mo
 
 const ManualPaymentAdherent = () => {
   const navigate = useNavigate();
@@ -106,18 +73,30 @@ const ManualPaymentAdherent = () => {
     process.env.REACT_APP_MM_VALID_UNTIL ??
     "fin janvier 2027";
 
-  const [selectedOperator, setSelectedOperator] = useState(
-    operators[0]?.code || "orange_money",
-  );
   const [payerPhone, setPayerPhone] = useState(
     payload?.numero ||
       adherent?.contact ||
       adherent?.profile?.telephone_whatsapp ||
       "",
   );
-  const [operatorReference, setOperatorReference] = useState("");
+  const [proofFile, setProofFile] = useState(null);
+  const [proofPreview, setProofPreview] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
+
+  useEffect(() => {
+    if (!proofFile || typeof URL.createObjectURL !== "function") {
+      setProofPreview("");
+      return undefined;
+    }
+    const objectUrl = URL.createObjectURL(proofFile);
+    setProofPreview(objectUrl);
+    return () => {
+      if (typeof URL.revokeObjectURL === "function") {
+        URL.revokeObjectURL(objectUrl);
+      }
+    };
+  }, [proofFile]);
 
   if (!payload || !paymentInfo) {
     return (
@@ -149,14 +128,36 @@ const ManualPaymentAdherent = () => {
     );
   }
 
+  const handleProofChange = (e) => {
+    setErrorMessage("");
+    const file = e.target.files?.[0];
+    if (!file) {
+      setProofFile(null);
+      return;
+    }
+
+    if (file.type && !file.type.startsWith("image/")) {
+      setErrorMessage(
+        "Veuillez sélectionner une image valide (JPG, PNG ou WEBP).",
+      );
+      e.target.value = "";
+      setProofFile(null);
+      return;
+    }
+
+    if (file.size > MAX_PROOF_SIZE_BYTES) {
+      setErrorMessage("La capture d'écran ne doit pas dépasser 5 Mo.");
+      e.target.value = "";
+      setProofFile(null);
+      return;
+    }
+
+    setProofFile(file);
+  };
+
   const handleConfirmSubmit = async (e) => {
     e.preventDefault();
     setErrorMessage("");
-
-    if (!selectedOperator) {
-      setErrorMessage("Veuillez sélectionner l'opérateur Mobile Money utilisé.");
-      return;
-    }
 
     if (!payerPhone || String(payerPhone).trim().length < 8) {
       setErrorMessage(
@@ -165,23 +166,40 @@ const ManualPaymentAdherent = () => {
       return;
     }
 
+    if (!proofFile) {
+      setErrorMessage(
+        "Veuillez joindre la capture d'écran de votre dépôt Mobile Money.",
+      );
+      return;
+    }
+
     setSubmitting(true);
     try {
+      const formData = new FormData();
+
+      Object.entries(payload || {}).forEach(([key, val]) => {
+        if (val === undefined || val === null) return;
+        if (key === "cart") {
+          formData.append("cart", JSON.stringify(val));
+        } else if (typeof val === "boolean") {
+          formData.append(key, val ? "1" : "0");
+        } else {
+          formData.append(key, String(val));
+        }
+      });
+
+      formData.append("reference", reference);
+      formData.append("payer_phone", String(payerPhone).trim());
+      formData.append("proof", proofFile);
+
       const res = await fetch(
         `${process.env.REACT_APP_API_BASE_URL}/payments/confirm-manual`,
         {
           method: "POST",
           headers: {
-            "Content-Type": "application/json",
             Accept: "application/json",
           },
-          body: JSON.stringify({
-            ...payload,
-            reference,
-            operator: selectedOperator,
-            payer_phone: String(payerPhone).trim(),
-            operator_reference: operatorReference.trim() || null,
-          }),
+          body: formData,
         },
       );
 
@@ -244,7 +262,7 @@ const ManualPaymentAdherent = () => {
                 </h4>
                 <p className="small mb-0 opacity-75">
                   Effectuez le dépôt sur l&apos;un de nos numéros officiels ci-dessous,
-                  puis cliquez sur « J&apos;ai effectué le paiement ».
+                  puis joignez la capture d&apos;écran du reçu.
                 </p>
               </div>
 
@@ -270,49 +288,42 @@ const ManualPaymentAdherent = () => {
                   </Row>
                 </div>
 
-                {/* ÉTAPE 1 : OPÉRATEURS MOBILE MONEY */}
+                {/* ÉTAPE 1 : OPÉRATEURS MOBILE MONEY (CARTES SIMPLES SANS COCHE) */}
                 <h6 className="fw-bold text-uppercase small text-muted mb-3">
-                  1. Choisissez un opérateur et copiez le numéro
+                  1. Transférez le montant sur l&apos;un de nos réseaux Mobile Money
                 </h6>
 
                 <Row className="g-3 mb-4">
                   {operators.map((op) => {
-                    const isSelected = selectedOperator === op.code;
+                    const logoUrl = OPERATOR_LOGOS[op.code];
                     return (
                       <Col md={4} key={op.code}>
                         <div
-                          role="button"
-                          tabIndex={0}
                           data-testid={`operator-card-${op.code}`}
-                          onClick={() => setSelectedOperator(op.code)}
-                          onKeyDown={(e) => {
-                            if (e.key === "Enter" || e.key === " ") {
-                              e.preventDefault();
-                              setSelectedOperator(op.code);
-                            }
-                          }}
-                          className={`p-3 rounded h-100 d-flex flex-column justify-content-between gap-3 bg-body ${
-                            isSelected
-                              ? "border border-2 border-primary shadow-sm"
-                              : "border"
-                          }`}
-                          style={{ cursor: "pointer" }}
+                          className="p-3 rounded h-100 d-flex flex-column justify-content-between align-items-center gap-3 bg-body border shadow-sm"
                         >
-                          <div className="d-flex justify-content-between align-items-center">
-                            <OperatorBadge code={op.code} />
-                            <i
-                              className={`fas ${
-                                isSelected
-                                  ? "fa-check-circle text-primary fs-5"
-                                  : "fa-circle text-muted opacity-25 fs-5"
-                              }`}
-                            ></i>
+                          <div
+                            className="d-flex align-items-center justify-content-center"
+                            style={{ height: "48px" }}
+                          >
+                            {logoUrl ? (
+                              <img
+                                src={logoUrl}
+                                alt={op.label}
+                                style={{
+                                  maxHeight: "44px",
+                                  maxWidth: "135px",
+                                  objectFit: "contain",
+                                }}
+                              />
+                            ) : (
+                              <span className="fw-bold text-body">
+                                {op.label}
+                              </span>
+                            )}
                           </div>
 
-                          <div
-                            onClick={(e) => e.stopPropagation()}
-                            className="text-center"
-                          >
+                          <div className="text-center">
                             <CopyableField value={op.number} />
                           </div>
                         </div>
@@ -321,7 +332,7 @@ const ManualPaymentAdherent = () => {
                   })}
                 </Row>
 
-                {/* ÉTAPE 2 : CONFIRMATION */}
+                {/* ÉTAPE 2 : CONFIRMATION AVEC CAPTURE DU DÉPÔT OBLIGATOIRE */}
                 <Form
                   onSubmit={handleConfirmSubmit}
                   className="p-3 p-md-4 rounded border bg-body-tertiary"
@@ -349,21 +360,46 @@ const ManualPaymentAdherent = () => {
                     </Col>
 
                     <Col md={6}>
-                      <Form.Group controlId="operatorReference">
+                      <Form.Group controlId="paymentProof">
                         <Form.Label className="small fw-semibold">
-                          Référence SMS (facultatif)
+                          Capture d&apos;écran du dépôt *
                         </Form.Label>
                         <Form.Control
-                          type="text"
-                          value={operatorReference}
-                          onChange={(e) => setOperatorReference(e.target.value)}
-                          placeholder="Ex : ID reçu par SMS"
+                          type="file"
+                          accept="image/jpeg,image/png,image/webp,image/*"
+                          required
+                          onChange={handleProofChange}
                           disabled={submitting}
-                          className="font-monospace"
                         />
+                        <Form.Text className="text-muted small">
+                          Formats acceptés : JPG, PNG, WEBP (max. 5 Mo)
+                        </Form.Text>
                       </Form.Group>
                     </Col>
                   </Row>
+
+                  {proofFile && (
+                    <div className="d-flex align-items-center gap-3 p-2 mt-3 rounded border bg-body">
+                      {proofPreview && (
+                        <img
+                          src={proofPreview}
+                          alt="Aperçu capture dépôt"
+                          style={{
+                            width: "56px",
+                            height: "56px",
+                            objectFit: "cover",
+                          }}
+                          className="rounded border"
+                        />
+                      )}
+                      <div className="small">
+                        <div className="fw-bold text-body">{proofFile.name}</div>
+                        <div className="text-success">
+                          Capture prête à être envoyée ✓
+                        </div>
+                      </div>
+                    </div>
+                  )}
 
                   {errorMessage && (
                     <div className="alert alert-danger py-2 px-3 small mt-3 mb-0">
@@ -386,14 +422,14 @@ const ManualPaymentAdherent = () => {
                     <Button
                       variant="primary"
                       type="submit"
-                      disabled={submitting}
+                      disabled={submitting || !proofFile}
                       data-testid="confirm-manual-payment-btn"
                       className="px-4 fw-semibold"
                     >
                       {submitting ? (
                         <>
                           <i className="fas fa-spinner fa-spin me-2"></i>
-                          Enregistrement...
+                          Envoi en cours...
                         </>
                       ) : (
                         <>

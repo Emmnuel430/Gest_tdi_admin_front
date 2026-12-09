@@ -13,6 +13,7 @@ import { useTheme } from "../../context/ThemeContext";
 import { useToast } from "../../context/ToastContext";
 import { useFetchWithToken } from "../../hooks/useFetchWithToken";
 import ConfirmPopup from "../Layout/ConfirmPopup";
+import { PaymentProofLink } from "../../utils/paymentProof";
 
 const OrderDetailsModal = ({ order, onOrderUpdated }) => {
   // console.log(order.metadata);
@@ -136,6 +137,20 @@ const OrderDetailsModal = ({ order, onOrderUpdated }) => {
   const cartDetails = Array.isArray(metadata.cart_details)
     ? metadata.cart_details
     : [];
+
+  // Détecte si la commande comporte au moins une ressource numérique de la bibliothèque
+  const hasDigitalItemInCart = cartDetails.some(
+    (item) =>
+      item?.type === "ressource" ||
+      item?.itemFrom === "bibliotheque" ||
+      Boolean(item?.has_digital_link) ||
+      Boolean(item?.link),
+  );
+  const hasLibraryResources =
+    currentOrder.resource_delivery_status !== "not_applicable" &&
+    (cartDetails.length > 0
+      ? hasDigitalItemInCart
+      : Boolean(currentOrder.resource_delivery_status));
 
   // Produits réellement livrés
   const deliveryDetails = currentDeliveryDetails;
@@ -524,11 +539,7 @@ const OrderDetailsModal = ({ order, onOrderUpdated }) => {
                           • Émetteur : <strong>{meta.payer_phone}</strong>
                         </span>
                       )}
-                      {meta.operator_reference && (
-                        <span className="small text-muted font-monospace">
-                          • Réf SMS : <strong>{meta.operator_reference}</strong>
-                        </span>
-                      )}
+                      <PaymentProofLink metadata={meta} />
                     </div>
                   </div>
 
@@ -539,7 +550,9 @@ const OrderDetailsModal = ({ order, onOrderUpdated }) => {
                       onClick={() => setShowConfirmPaymentModal(true)}
                     >
                       <i className="fas fa-check-circle"></i>
-                      Valider le paiement &amp; Envoyer mail / ressources
+                      {hasLibraryResources
+                        ? "Valider le paiement & Envoyer les ressources"
+                        : "Valider le paiement & Envoyer confirmation"}
                     </button>
                   )}
                 </div>
@@ -549,66 +562,75 @@ const OrderDetailsModal = ({ order, onOrderUpdated }) => {
         );
       })()}
 
-      {/* 📚 SUIVI ET RÉEXPÉDITION DES RESSOURCES NUMÉRIQUES (BIBLIOTHÈQUE) */}
-      <Row className="mb-3">
-        <Col md={12}>
-          <div className="p-3 border rounded bg-body shadow-sm">
-            <div className="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
-              <div>
-                <label className="text-muted small text-uppercase fw-bold d-block mb-1">
-                  Livraison des Ressources Numériques (Bibliothèque)
-                </label>
-                <div className="d-flex align-items-center flex-wrap gap-2">
-                  <Badge
-                    bg={
-                      currentOrder.resource_delivery_status === "sent"
-                        ? "success"
-                        : currentOrder.resource_delivery_status === "failed"
-                        ? "danger"
-                        : currentOrder.resource_delivery_status === "pending"
-                        ? "warning"
-                        : "secondary"
-                    }
-                    className="fs-6"
-                  >
-                    {currentOrder.resource_delivery_status === "sent" && "✓ Envoyé par email"}
-                    {currentOrder.resource_delivery_status === "failed" && "⚠ Échec d'envoi"}
-                    {currentOrder.resource_delivery_status === "pending" && "⏳ En attente d'envoi"}
-                    {(!currentOrder.resource_delivery_status || currentOrder.resource_delivery_status === "not_applicable") && "Non applicable"}
-                  </Badge>
-                  {currentOrder.resource_recipient_email && (
-                    <span className="small text-body">
-                      Destinataire : <strong>{currentOrder.resource_recipient_email}</strong>
-                    </span>
-                  )}
-                  {currentOrder.resource_sent_at && (
-                    <span className="small text-muted">
-                      (le {formatDate(currentOrder.resource_sent_at)})
-                    </span>
-                  )}
+      {/* 📚 SUIVI ET RÉEXPÉDITION DES RESSOURCES NUMÉRIQUES (BIBLIOTHÈQUE) — affiché uniquement s'il y a au moins une ressource numérique */}
+      {hasLibraryResources && (
+        <Row className="mb-3">
+          <Col md={12}>
+            <div className="p-3 border rounded bg-body shadow-sm">
+              <div className="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
+                <div>
+                  <label className="text-muted small text-uppercase fw-bold d-block mb-1">
+                    Livraison des Ressources Numériques (Bibliothèque)
+                  </label>
+                  <div className="d-flex align-items-center flex-wrap gap-2">
+                    <Badge
+                      bg={
+                        currentOrder.resource_delivery_status === "sent"
+                          ? "success"
+                          : currentOrder.resource_delivery_status === "failed"
+                            ? "danger"
+                            : "warning"
+                      }
+                      className="fs-6"
+                    >
+                      {currentOrder.resource_delivery_status === "sent" &&
+                        "✓ Envoyé par email"}
+                      {currentOrder.resource_delivery_status === "failed" &&
+                        "⚠ Échec d'envoi"}
+                      {currentOrder.resource_delivery_status === "pending" &&
+                        "⏳ En attente d'envoi"}
+                    </Badge>
+                    {currentOrder.resource_recipient_email && (
+                      <span className="small text-body">
+                        Destinataire :{" "}
+                        <strong>{currentOrder.resource_recipient_email}</strong>
+                      </span>
+                    )}
+                    {currentOrder.resource_sent_at && (
+                      <span className="small text-muted">
+                        (le {formatDate(currentOrder.resource_sent_at)})
+                      </span>
+                    )}
+                  </div>
                 </div>
+
+                <button
+                  type="button"
+                  className="btn btn-sm btn-outline-primary d-inline-flex align-items-center gap-1 shadow-sm"
+                  onClick={() => {
+                    setResendEmail(
+                      currentOrder.resource_recipient_email ||
+                        currentOrder.email ||
+                        "",
+                    );
+                    setShowResendModal(true);
+                  }}
+                >
+                  <i className="fas fa-paper-plane me-1"></i> Renvoyer les
+                  ressources
+                </button>
               </div>
 
-              <button
-                type="button"
-                className="btn btn-sm btn-outline-primary d-inline-flex align-items-center gap-1 shadow-sm"
-                onClick={() => {
-                  setResendEmail(currentOrder.resource_recipient_email || currentOrder.email || "");
-                  setShowResendModal(true);
-                }}
-              >
-                <i className="fas fa-paper-plane me-1"></i> Renvoyer les ressources
-              </button>
+              {currentOrder.delivery_error && (
+                <div className="alert alert-danger py-2 px-3 small mb-0 mt-2">
+                  <strong>Dernière erreur SMTP :</strong>{" "}
+                  {currentOrder.delivery_error}
+                </div>
+              )}
             </div>
-
-            {currentOrder.delivery_error && (
-              <div className="alert alert-danger py-2 px-3 small mb-0 mt-2">
-                <strong>Dernière erreur SMTP :</strong> {currentOrder.delivery_error}
-              </div>
-            )}
-          </div>
-        </Col>
-      </Row>
+          </Col>
+        </Row>
+      )}
 
       {cartDetails.length > 0 && (
         <Row className="mb-3">

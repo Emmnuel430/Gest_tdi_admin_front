@@ -11,6 +11,7 @@ import {
 } from "../../utils/useful";
 import CopyableField from "../ui/CopyableField";
 import { useTheme } from "../../context/ThemeContext";
+import { PaymentProofLink, resolveProofUrl } from "../../utils/paymentProof";
 
 const TransactionDetailsModal = ({ transaction, onValidate }) => {
   const { isDarkMode } = useTheme();
@@ -57,11 +58,11 @@ const TransactionDetailsModal = ({ transaction, onValidate }) => {
               )}
             </Col>
             <Col md={4}>
-              <div className="text-muted small">Référence SMS</div>
-              {meta.operator_reference ? (
-                <CopyableField value={meta.operator_reference} />
+              <div className="text-muted small mb-1">Capture du dépôt</div>
+              {resolveProofUrl(meta) ? (
+                <PaymentProofLink metadata={meta} />
               ) : (
-                <div className="text-muted small">Non renseignée</div>
+                <div className="text-muted small">Non fournie</div>
               )}
             </Col>
           </Row>

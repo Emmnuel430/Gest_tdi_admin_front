@@ -2,6 +2,7 @@ import React from "react";
 import { format } from "date-fns";
 import { fr } from "date-fns/locale";
 import Loader from "../Layout/Loader";
+import { PaymentProofLink } from "../../utils/paymentProof";
 
 const AdhModalComponent = ({
   selectedAdherent,
@@ -324,14 +325,9 @@ const AdhModalComponent = ({
                     <span className="font-monospace">{meta.payer_phone}</span>
                   </div>
                 )}
-                {meta.operator_reference && (
-                  <div>
-                    <strong>Réf. SMS :</strong>{" "}
-                    <span className="font-monospace">
-                      {meta.operator_reference}
-                    </span>
-                  </div>
-                )}
+                <div className="mt-2">
+                  <PaymentProofLink metadata={meta} />
+                </div>
               </div>
             </div>
           );
