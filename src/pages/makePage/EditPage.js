@@ -128,8 +128,19 @@ export default function EditPage() {
           `sections[${si}][subsections][${sj}][title]`,
           sub.title,
         );
+        const cleanSubLink =
+          sub.type === "ressource" &&
+          sub.link &&
+          sub.link !== "null" &&
+          sub.link !== "undefined"
+            ? String(sub.link).trim()
+            : "";
+
         formData.append(`sections[${si}][subsections][${sj}][type]`, sub.type);
-        formData.append(`sections[${si}][subsections][${sj}][link]`, sub.link);
+        formData.append(
+          `sections[${si}][subsections][${sj}][link]`,
+          cleanSubLink,
+        );
         formData.append(
           `sections[${si}][subsections][${sj}][content]`,
           sub.content ?? "",

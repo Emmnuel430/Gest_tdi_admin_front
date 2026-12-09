@@ -15,8 +15,16 @@ import { useCrudUI } from "../../hooks/useCrudUI";
 const OrdersListComponent = () => {
   const { showToast } = useToast();
   const { ui, open, close, openDetails } = useCrudUI();
-  const { orders, pagination, loading, fetchOrders, changeStatus, goToPage } =
-    useOrders(showToast);
+  const {
+    orders,
+    pagination,
+    loading,
+    fetchOrders,
+    changeStatus,
+    confirmOrderPayment,
+    syncUpdatedOrder,
+    goToPage,
+  } = useOrders(showToast);
 
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
@@ -245,6 +253,7 @@ const OrdersListComponent = () => {
             orders={filtered}
             openStatus={openStatusModal}
             openDetails={openDetails}
+            openConfirmPayment={(order) => open("confirm_payment", order)}
           />
 
           {filtered.length > 0 && renderPagination()}
@@ -256,12 +265,39 @@ const OrdersListComponent = () => {
           <Modal.Title>Détails de la commande</Modal.Title>
         </Modal.Header>
         <Modal.Body>
-          {ui.data && <OrderDetailsModal order={ui.data} />}
+          {ui.data && (
+            <OrderDetailsModal
+              order={ui.data}
+              onOrderUpdated={syncUpdatedOrder}
+            />
+          )}
         </Modal.Body>
         <Modal.Footer>
           <Button onClick={close}>Fermer</Button>
         </Modal.Footer>
       </Modal>
+
+      <ConfirmPopup
+        show={ui.mode === "confirm_payment"}
+        onClose={close}
+        onConfirm={async () => {
+          if (!ui.data) return;
+          await confirmOrderPayment(ui.data.id);
+          close();
+        }}
+        title="Valider le paiement Mobile Money"
+        btnClass="success"
+        body={
+          <p className="mb-0">
+            Confirmer la réception du paiement Mobile Money pour la commande de{" "}
+            <strong>{ui.data?.nom}</strong> (réf.{" "}
+            <code>{ui.data?.reference}</code>) ? Cela enverra automatiquement
+            l&apos;email de confirmation (avec les liens de téléchargement de la
+            bibliothèque s&apos;il y en a) à{" "}
+            <strong>{ui.data?.email}</strong>.
+          </p>
+        }
+      />
 
       <ConfirmPopup
         show={ui.mode === "status"}

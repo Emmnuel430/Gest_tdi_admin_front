@@ -13,8 +13,9 @@ import { useTheme } from "../../context/ThemeContext";
 import { useToast } from "../../context/ToastContext";
 import { useFetchWithToken } from "../../hooks/useFetchWithToken";
 import ConfirmPopup from "../Layout/ConfirmPopup";
+import { PaymentProofLink } from "../../utils/paymentProof";
 
-const OrderDetailsModal = ({ order }) => {
+const OrderDetailsModal = ({ order, onOrderUpdated }) => {
   // console.log(order.metadata);
 
   /**************************************************************************
@@ -43,6 +44,7 @@ const OrderDetailsModal = ({ order }) => {
   // Suivi de la commande et réexpédition des ressources bibliothèque
   const [currentOrder, setCurrentOrder] = useState(order);
   const [showResendModal, setShowResendModal] = useState(false);
+  const [showConfirmPaymentModal, setShowConfirmPaymentModal] = useState(false);
   const [resendEmail, setResendEmail] = useState(order?.email || "");
   const [isResending, setIsResending] = useState(false);
 
@@ -76,11 +78,36 @@ const OrderDetailsModal = ({ order }) => {
       setShowResendModal(false);
       if (data.data) {
         setCurrentOrder(data.data);
+        if (onOrderUpdated) onOrderUpdated(data.data);
       }
     } catch (err) {
-      showToast(err.message, "error");
+      showToast(err.message, "danger");
     } finally {
       setIsResending(false);
+    }
+  };
+
+  const handleConfirmOrderPayment = async () => {
+    try {
+      const res = await fetchWithToken(
+        `${process.env.REACT_APP_API_BASE_URL}/orders/${currentOrder.id}/confirm-payment`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+        },
+      );
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.message || "Erreur lors de la validation du paiement");
+      }
+      showToast(data.message || "Paiement validé et email envoyé !", "success");
+      setShowConfirmPaymentModal(false);
+      if (data.data) {
+        setCurrentOrder(data.data);
+        if (onOrderUpdated) onOrderUpdated(data.data);
+      }
+    } catch (err) {
+      showToast(err.message, "danger");
     }
   };
 
@@ -104,12 +131,39 @@ const OrderDetailsModal = ({ order }) => {
    * EXTRACTION DES METADATA
    **************************************************************************/
 
-  const metadata = order.metadata || {};
+  const metadata = currentOrder?.metadata || order?.metadata || {};
 
   // Produits commandés
   const cartDetails = Array.isArray(metadata.cart_details)
     ? metadata.cart_details
     : [];
+
+  // Détecte si un article est réellement une ressource numérique de la bibliothèque
+  const isValidHttpUrl = (val) =>
+    typeof val === "string" && /^https?:\/\//i.test(val.trim());
+
+  const isLibraryResourceItem = (item) => {
+    const from = String(item?.itemFrom || "")
+      .trim()
+      .toLowerCase();
+
+    if (from === "boutique") {
+      return false;
+    }
+
+    if (from === "bibliotheque" || from === "bibliothèque") {
+      return true;
+    }
+
+    return item?.type === "ressource" && isValidHttpUrl(item?.link);
+  };
+
+  const hasDigitalItemInCart = cartDetails.some(isLibraryResourceItem);
+  const hasLibraryResources =
+    currentOrder.resource_delivery_status !== "not_applicable" &&
+    (cartDetails.length > 0
+      ? hasDigitalItemInCart
+      : Boolean(currentOrder.resource_delivery_status));
 
   // Produits réellement livrés
   const deliveryDetails = currentDeliveryDetails;
@@ -455,66 +509,141 @@ const OrderDetailsModal = ({ order }) => {
         </Row>
       )}
 
-      {/* 📚 SUIVI ET RÉEXPÉDITION DES RESSOURCES NUMÉRIQUES (BIBLIOTHÈQUE) */}
-      <Row className="mb-3">
-        <Col md={12}>
-          <div className="p-3 border rounded bg-body shadow-sm">
-            <div className="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
-              <div>
-                <label className="text-muted small text-uppercase fw-bold d-block mb-1">
-                  Livraison des Ressources Numériques (Bibliothèque)
-                </label>
-                <div className="d-flex align-items-center flex-wrap gap-2">
-                  <Badge
-                    bg={
-                      currentOrder.resource_delivery_status === "sent"
-                        ? "success"
-                        : currentOrder.resource_delivery_status === "failed"
-                        ? "danger"
-                        : currentOrder.resource_delivery_status === "pending"
-                        ? "warning"
-                        : "secondary"
-                    }
-                    className="fs-6"
-                  >
-                    {currentOrder.resource_delivery_status === "sent" && "✓ Envoyé par email"}
-                    {currentOrder.resource_delivery_status === "failed" && "⚠ Échec d'envoi"}
-                    {currentOrder.resource_delivery_status === "pending" && "⏳ En attente d'envoi"}
-                    {(!currentOrder.resource_delivery_status || currentOrder.resource_delivery_status === "not_applicable") && "Non applicable"}
-                  </Badge>
-                  {currentOrder.resource_recipient_email && (
-                    <span className="small text-body">
-                      Destinataire : <strong>{currentOrder.resource_recipient_email}</strong>
-                    </span>
-                  )}
-                  {currentOrder.resource_sent_at && (
-                    <span className="small text-muted">
-                      (le {formatDate(currentOrder.resource_sent_at)})
-                    </span>
+      {/* 💳 STATUT PAIEMENT MOBILE MONEY & DÉCLENCHEMENT EMAIL */}
+      {(() => {
+        const tx = currentOrder.transactions?.[0];
+        if (!tx) return null;
+        const meta = tx.metadata || {};
+        return (
+          <Row className="mb-3">
+            <Col md={12}>
+              <div className="p-3 border rounded bg-body-tertiary shadow-sm">
+                <div className="d-flex justify-content-between align-items-center flex-wrap gap-2">
+                  <div>
+                    <label className="text-muted small text-uppercase fw-bold d-block mb-1">
+                      Règlement Mobile Money
+                    </label>
+                    <div className="d-flex align-items-center flex-wrap gap-2">
+                      <Badge
+                        bg={
+                          tx.status === "success"
+                            ? "success"
+                            : tx.status === "failed"
+                              ? "danger"
+                              : "warning"
+                        }
+                        text={tx.status === "pending" ? "dark" : undefined}
+                        className="fs-6"
+                      >
+                        {tx.status === "success"
+                          ? "✓ Paiement confirmé"
+                          : tx.status === "failed"
+                            ? "✕ Paiement rejeté"
+                            : "⏳ Paiement en attente de vérification"}
+                      </Badge>
+                      {meta.mobile_money_operator_label && (
+                        <span className="small text-body">
+                          Opérateur :{" "}
+                          <strong>{meta.mobile_money_operator_label}</strong>
+                        </span>
+                      )}
+                      {meta.payer_phone && (
+                        <span className="small text-body font-monospace">
+                          • Émetteur : <strong>{meta.payer_phone}</strong>
+                        </span>
+                      )}
+                      <PaymentProofLink metadata={meta} />
+                    </div>
+                  </div>
+
+                  {tx.status === "pending" && (
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-success d-inline-flex align-items-center gap-2 shadow-sm"
+                      onClick={() => setShowConfirmPaymentModal(true)}
+                    >
+                      <i className="fas fa-check-circle"></i>
+                      {hasLibraryResources
+                        ? "Valider le paiement & Envoyer les ressources"
+                        : "Valider le paiement & Envoyer confirmation"}
+                    </button>
                   )}
                 </div>
               </div>
+            </Col>
+          </Row>
+        );
+      })()}
 
-              <button
-                type="button"
-                className="btn btn-sm btn-outline-primary d-inline-flex align-items-center gap-1 shadow-sm"
-                onClick={() => {
-                  setResendEmail(currentOrder.resource_recipient_email || currentOrder.email || "");
-                  setShowResendModal(true);
-                }}
-              >
-                <i className="fas fa-paper-plane me-1"></i> Renvoyer les ressources
-              </button>
-            </div>
+      {/* 📚 SUIVI ET RÉEXPÉDITION DES RESSOURCES NUMÉRIQUES (BIBLIOTHÈQUE) — affiché uniquement s'il y a au moins une ressource numérique */}
+      {hasLibraryResources && (
+        <Row className="mb-3">
+          <Col md={12}>
+            <div className="p-3 border rounded bg-body shadow-sm">
+              <div className="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
+                <div>
+                  <label className="text-muted small text-uppercase fw-bold d-block mb-1">
+                    Livraison des Ressources Numériques (Bibliothèque)
+                  </label>
+                  <div className="d-flex align-items-center flex-wrap gap-2">
+                    <Badge
+                      bg={
+                        currentOrder.resource_delivery_status === "sent"
+                          ? "success"
+                          : currentOrder.resource_delivery_status === "failed"
+                            ? "danger"
+                            : "warning"
+                      }
+                      className="fs-6"
+                    >
+                      {currentOrder.resource_delivery_status === "sent" &&
+                        "✓ Envoyé par email"}
+                      {currentOrder.resource_delivery_status === "failed" &&
+                        "⚠ Échec d'envoi"}
+                      {currentOrder.resource_delivery_status === "pending" &&
+                        "⏳ En attente d'envoi"}
+                    </Badge>
+                    {currentOrder.resource_recipient_email && (
+                      <span className="small text-body">
+                        Destinataire :{" "}
+                        <strong>{currentOrder.resource_recipient_email}</strong>
+                      </span>
+                    )}
+                    {currentOrder.resource_sent_at && (
+                      <span className="small text-muted">
+                        (le {formatDate(currentOrder.resource_sent_at)})
+                      </span>
+                    )}
+                  </div>
+                </div>
 
-            {currentOrder.delivery_error && (
-              <div className="alert alert-danger py-2 px-3 small mb-0 mt-2">
-                <strong>Dernière erreur SMTP :</strong> {currentOrder.delivery_error}
+                <button
+                  type="button"
+                  className="btn btn-sm btn-outline-primary d-inline-flex align-items-center gap-1 shadow-sm"
+                  onClick={() => {
+                    setResendEmail(
+                      currentOrder.resource_recipient_email ||
+                        currentOrder.email ||
+                        "",
+                    );
+                    setShowResendModal(true);
+                  }}
+                >
+                  <i className="fas fa-paper-plane me-1"></i> Renvoyer les
+                  ressources
+                </button>
               </div>
-            )}
-          </div>
-        </Col>
-      </Row>
+
+              {currentOrder.delivery_error && (
+                <div className="alert alert-danger py-2 px-3 small mb-0 mt-2">
+                  <strong>Dernière erreur SMTP :</strong>{" "}
+                  {currentOrder.delivery_error}
+                </div>
+              )}
+            </div>
+          </Col>
+        </Row>
+      )}
 
       {cartDetails.length > 0 && (
         <Row className="mb-3">
@@ -738,6 +867,26 @@ const OrderDetailsModal = ({ order }) => {
               </tbody>
             </table>
           </div>
+        }
+      />
+
+      {/* Modal de validation du paiement Mobile Money */}
+      <ConfirmPopup
+        show={showConfirmPaymentModal}
+        onClose={() => setShowConfirmPaymentModal(false)}
+        onConfirm={handleConfirmOrderPayment}
+        title="Valider le paiement Mobile Money"
+        btnClass="success"
+        confirmText="Valider & Envoyer l'email"
+        cancelText="Annuler"
+        body={
+          <p className="mb-0">
+            Confirmez-vous la réception du transfert Mobile Money pour la
+            commande <code>{currentOrder.reference}</code> ? Le mail de
+            confirmation (incluant les éventuelles ressources numériques de la
+            bibliothèque) sera immédiatement envoyé à{" "}
+            <strong>{currentOrder.email}</strong>.
+          </p>
         }
       />
 

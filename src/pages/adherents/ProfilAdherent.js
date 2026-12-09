@@ -2,6 +2,7 @@ import React, { useState } from "react";
 // import Loader from "../../components/Layout/Loader";
 import Layout from "../../components/Layout/LayoutAdherent";
 import { useAuth } from "../../context/AuthContext";
+import { useToast } from "../../context/ToastContext";
 import { useNavigate } from "react-router-dom";
 import { formatPrice } from "../../utils/useful";
 import SubscriptionCard from "../../components/adherents/SubscriptionCard";
@@ -9,6 +10,7 @@ import SubscriptionCard from "../../components/adherents/SubscriptionCard";
 const ProfilAdherent = () => {
   const navigate = useNavigate();
   const { adherent } = useAuth();
+  const { showToast } = useToast();
 
   const isProfileCompleted =
     adherent?.profile_completed === true ||
@@ -63,7 +65,7 @@ const ProfilAdherent = () => {
 
     try {
       if (!paymentStep) {
-        alert("Aucun paiement nécessaire");
+        showToast("Aucun paiement nécessaire", "info");
         return;
       }
 
@@ -71,7 +73,8 @@ const ProfilAdherent = () => {
         nom: adherent.nom,
         prenom: adherent.prenom,
         email: adherent.email,
-        numero: adherent.contact,
+        numero:
+          adherent.contact || adherent?.profile?.telephone_whatsapp || "",
         password: "null",
 
         subscription_plan_id: plan.id,
@@ -102,11 +105,23 @@ const ProfilAdherent = () => {
         throw new Error(data.message || "Erreur paiement");
       }
 
-      // redirection Paystack
+      if (data.mode === "manual" || !data.authorization_url) {
+        sessionStorage.setItem(
+          "adherent_manual_payment",
+          JSON.stringify({
+            payload,
+            paymentInfo: data,
+            planName: plan?.name,
+          }),
+        );
+        navigate("/adherent/paiement");
+        return;
+      }
+
       window.location.href = data.authorization_url;
     } catch (err) {
       console.error(err);
-      alert(err.message);
+      showToast(err.message || "Erreur lors de l'initiation", "danger");
     } finally {
       setLoading(false);
     }

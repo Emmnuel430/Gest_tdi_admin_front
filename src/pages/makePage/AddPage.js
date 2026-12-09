@@ -67,9 +67,17 @@ const AddPage = () => {
           `sections[${sIndex}][subsections][${subIndex}][type]`,
           sub.type,
         );
+        const cleanSubLink =
+          sub.type === "ressource" &&
+          sub.link &&
+          sub.link !== "null" &&
+          sub.link !== "undefined"
+            ? String(sub.link).trim()
+            : "";
+
         formData.append(
           `sections[${sIndex}][subsections][${subIndex}][link]`,
-          sub.link,
+          cleanSubLink,
         );
         formData.append(
           `sections[${sIndex}][subsections][${subIndex}][content]`,

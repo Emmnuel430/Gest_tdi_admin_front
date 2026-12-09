@@ -62,13 +62,61 @@ export const useOrders = (showToast) => {
         setPagination(pageInfo);
         setFilters({ status });
       } catch (err) {
-        showToast("Erreur chargement : " + err.message, "error");
+        showToast("Erreur chargement : " + err.message, "danger");
       } finally {
         setLoading(false);
       }
     },
     [showToast, fetchWithToken],
   );
+
+  const syncUpdatedOrder = useCallback(
+    (updatedOrder) => {
+      setAllOrders((prevOrders) => {
+        const updatedOrders = prevOrders.map((o) =>
+          o.id === updatedOrder.id ? updatedOrder : o,
+        );
+        const filtered = filterOrders(updatedOrders, filters.status);
+        const { pageOrders, pagination: pageInfo } = buildPagination(
+          filtered,
+          pagination.current_page,
+        );
+        setOrders(pageOrders);
+        setPagination(pageInfo);
+        return updatedOrders;
+      });
+    },
+    [filters.status, pagination.current_page],
+  );
+
+  const confirmOrderPayment = async (id) => {
+    try {
+      const res = await fetchWithToken(
+        `${process.env.REACT_APP_API_BASE_URL}/orders/${id}/confirm-payment`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+        },
+      );
+
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.message || "Erreur lors de la validation du paiement");
+      }
+
+      if (data.data) {
+        syncUpdatedOrder(data.data);
+      }
+      showToast(
+        data.message || "Paiement validé et email envoyé au client",
+        "success",
+      );
+      return data.data;
+    } catch (err) {
+      showToast(err.message || "Erreur validation paiement", "danger");
+      return null;
+    }
+  };
 
   const changeStatus = async (id, payload) => {
     try {
@@ -127,6 +175,8 @@ export const useOrders = (showToast) => {
     filters,
     fetchOrders,
     changeStatus,
+    confirmOrderPayment,
+    syncUpdatedOrder,
     goToPage,
   };
 };

@@ -78,6 +78,44 @@ export const useAdherents = (showToast) => {
     }
   };
 
+  const confirmAdherentPayment = async (adherentId, transactionId = null) => {
+    try {
+      const res = await fetchWithToken(
+        `${process.env.REACT_APP_API_BASE_URL}/adherents/${adherentId}/confirm-payment`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(
+            transactionId ? { transaction_id: transactionId } : {},
+          ),
+        },
+      );
+
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.message || "Erreur lors de la validation");
+      }
+
+      if (data.data) {
+        setAdherents((prev) =>
+          prev.map((a) => (a.id === adherentId ? data.data : a)),
+        );
+        setSortedAdherents((prev) =>
+          prev.map((a) => (a.id === adherentId ? data.data : a)),
+        );
+      }
+
+      showToast(
+        data.message || "Paiement validé et email envoyé à l'adhérent !",
+        "success",
+      );
+      return data.data;
+    } catch (err) {
+      showToast(err.message || "Erreur lors de la validation", "danger");
+      return null;
+    }
+  };
+
   return {
     adherents,
     sortedAdherents,
@@ -85,5 +123,6 @@ export const useAdherents = (showToast) => {
     loading,
     deleteAdherent,
     handleToggleValidate,
+    confirmAdherentPayment,
   };
 };

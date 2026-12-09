@@ -4,6 +4,7 @@ import { Modal, Button, Pagination } from "react-bootstrap";
 import Loader from "../Layout/Loader";
 import SearchBar from "../Layout/SearchBar";
 import HeaderWithFilter from "../Layout/HeaderWithFilter";
+import ConfirmPopup from "../Layout/ConfirmPopup";
 
 import TransactionsTable from "./TransactionsTable";
 
@@ -28,6 +29,7 @@ const TransactionsListComponent = () => {
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
   const [typeFilter, setTypeFilter] = useState("");
+  const [pendingAction, setPendingAction] = useState(null);
 
   // Charger les transactions au mount
   useEffect(() => {
@@ -41,8 +43,15 @@ const TransactionsListComponent = () => {
       .includes(searchQuery.toLowerCase()),
   );
 
-  const handleStatusChange = async (id, newStatus) => {
-    await changeStatus(id, newStatus);
+  const handleStatusChange = (transaction, newStatus) => {
+    setPendingAction({ transaction, newStatus });
+  };
+
+  const confirmStatusChange = async () => {
+    if (!pendingAction) return;
+    await changeStatus(pendingAction.transaction.id, pendingAction.newStatus);
+    setPendingAction(null);
+    close();
   };
 
   const handleFilterChange = async (status = "", type = "") => {
@@ -206,12 +215,66 @@ const TransactionsListComponent = () => {
           <Modal.Title>Détails de la transaction</Modal.Title>
         </Modal.Header>
         <Modal.Body>
-          {ui.data && <TransactionDetailsModal transaction={ui.data} />}
+          {ui.data && (
+            <TransactionDetailsModal
+              transaction={ui.data}
+              onValidate={(tx) => handleStatusChange(tx, "success")}
+            />
+          )}
         </Modal.Body>
         <Modal.Footer>
-          <Button onClick={close}>Fermer</Button>
+          {ui.data?.status === "pending" && (
+            <Button
+              variant="success"
+              onClick={() => handleStatusChange(ui.data, "success")}
+            >
+              <i className="fas fa-check me-2"></i>
+              Valider &amp; Envoyer le mail
+            </Button>
+          )}
+          <Button variant="secondary" onClick={close}>
+            Fermer
+          </Button>
         </Modal.Footer>
       </Modal>
+
+      <ConfirmPopup
+        show={Boolean(pendingAction)}
+        onClose={() => setPendingAction(null)}
+        onConfirm={confirmStatusChange}
+        title={
+          pendingAction?.newStatus === "success"
+            ? "Valider le paiement Mobile Money"
+            : pendingAction?.newStatus === "failed"
+              ? "Rejeter la déclaration de paiement"
+              : "Marquer comme remboursée"
+        }
+        btnClass={
+          pendingAction?.newStatus === "success"
+            ? "success"
+            : pendingAction?.newStatus === "failed"
+              ? "danger"
+              : "warning"
+        }
+        body={
+          <p className="mb-0">
+            {pendingAction?.newStatus === "success" ? (
+              <>
+                Confirmer la réception du paiement de{" "}
+                <strong>{pendingAction?.transaction?.nom}</strong> (réf.{" "}
+                <code>{pendingAction?.transaction?.reference}</code>) ? Cela
+                activera la prestation associée et déclenchera automatiquement
+                l&apos;envoi de l&apos;email au client.
+              </>
+            ) : (
+              <>
+                Modifier le statut de la transaction{" "}
+                <code>{pendingAction?.transaction?.reference}</code> ?
+              </>
+            )}
+          </p>
+        }
+      />
     </>
   );
 };

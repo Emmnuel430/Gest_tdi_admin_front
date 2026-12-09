@@ -23,6 +23,19 @@ const SubscriptionCard = ({
         <div className="alert alert-danger py-2 small">Paiement en retard</div>
       )}
 
+      {subscription?.has_pending_payment && (
+        <div className="alert alert-info py-2 px-3 small d-flex align-items-center gap-2">
+          <i className="fas fa-hourglass-half"></i>
+          <span>
+            Votre déclaration de paiement Mobile Money
+            {subscription.pending_payment_reference
+              ? ` (${subscription.pending_payment_reference})`
+              : ""}{" "}
+            est en cours de vérification par l&apos;administration.
+          </span>
+        </div>
+      )}
+
       {/* INFOS PRINCIPALES */}
       <div className="row mb-2">
         <div className="col-5 text-muted">Plan</div>

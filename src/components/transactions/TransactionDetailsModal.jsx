@@ -1,5 +1,5 @@
 import React from "react";
-import { Row, Col, Badge } from "react-bootstrap";
+import { Row, Col, Badge, Button } from "react-bootstrap";
 import { format } from "date-fns";
 import { fr } from "date-fns/locale";
 import {
@@ -11,11 +11,64 @@ import {
 } from "../../utils/useful";
 import CopyableField from "../ui/CopyableField";
 import { useTheme } from "../../context/ThemeContext";
+import { PaymentProofLink, resolveProofUrl } from "../../utils/paymentProof";
 
-const TransactionDetailsModal = ({ transaction }) => {
+const TransactionDetailsModal = ({ transaction, onValidate }) => {
   const { isDarkMode } = useTheme();
+  const meta = transaction.metadata || {};
+  const isMobileMoney =
+    meta.payment_method === "mobile_money" ||
+    Boolean(meta.mobile_money_operator_label);
+
   return (
     <div className="transaction-details">
+      {isMobileMoney && (
+        <div className="p-3 mb-4 rounded border bg-body-tertiary">
+          <div className="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
+            <span className="small fw-bold text-uppercase text-primary">
+              <i className="fas fa-mobile-alt me-2"></i>
+              Déclaration Mobile Money
+            </span>
+            {transaction.status === "pending" && onValidate && (
+              <Button
+                size="sm"
+                variant="success"
+                onClick={() => onValidate(transaction)}
+              >
+                <i className="fas fa-paper-plane me-2"></i>
+                Valider &amp; Envoyer l&apos;email client
+              </Button>
+            )}
+          </div>
+          <Row className="g-3">
+            <Col md={4}>
+              <div className="text-muted small">Opérateur déclaré</div>
+              <div className="fw-bold">
+                {meta.mobile_money_operator_label ||
+                  meta.mobile_money_operator ||
+                  "-"}
+              </div>
+            </Col>
+            <Col md={4}>
+              <div className="text-muted small">Numéro émetteur</div>
+              {meta.payer_phone ? (
+                <CopyableField value={meta.payer_phone} />
+              ) : (
+                <div>-</div>
+              )}
+            </Col>
+            <Col md={4}>
+              <div className="text-muted small mb-1">Capture du dépôt</div>
+              {resolveProofUrl(meta) ? (
+                <PaymentProofLink metadata={meta} />
+              ) : (
+                <div className="text-muted small">Non fournie</div>
+              )}
+            </Col>
+          </Row>
+        </div>
+      )}
+
       <Row className="mb-3">
         <Col md={6}>
           <div className="mb-3">
@@ -121,9 +174,15 @@ const TransactionDetailsModal = ({ transaction }) => {
               Date
             </label>
             <div className="text-body">
-              {format(new Date(transaction.created_at), "dd MMMM yyyy HH:mm", {
-                locale: fr,
-              })}
+              {transaction.created_at
+                ? format(
+                    new Date(transaction.created_at),
+                    "dd MMMM yyyy HH:mm",
+                    {
+                      locale: fr,
+                    },
+                  )
+                : "-"}
             </div>
           </div>
         </Col>
@@ -137,7 +196,7 @@ const TransactionDetailsModal = ({ transaction }) => {
                 Métadonnées
               </label>
               <div
-                className="bg-body p-3 rounded"
+                className="bg-body p-3 rounded border"
                 style={{ fontSize: "0.85rem" }}
               >
                 <pre className="m-0" style={{ whiteSpace: "pre-wrap" }}>
@@ -157,13 +216,15 @@ const TransactionDetailsModal = ({ transaction }) => {
                 Mis à jour le
               </label>
               <div className="text-body small">
-                {format(
-                  new Date(transaction.updated_at),
-                  "dd MMMM yyyy HH:mm",
-                  {
-                    locale: fr,
-                  },
-                )}
+                {transaction.updated_at
+                  ? format(
+                      new Date(transaction.updated_at),
+                      "dd MMMM yyyy HH:mm",
+                      {
+                        locale: fr,
+                      },
+                    )
+                  : "-"}
               </div>
             </div>
           </Col>
