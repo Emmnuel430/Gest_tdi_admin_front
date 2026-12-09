@@ -178,7 +178,7 @@ describe("Flux Paiement Mobile Money Statique & Non-régression Backoffice", () 
       nom: "Gad",
       email: "gad@example.com",
       status: "pending",
-      resource_delivery_status: "not_applicable",
+      resource_delivery_status: "sent",
       metadata: {
         cart_details: [
           {
@@ -188,7 +188,18 @@ describe("Flux Paiement Mobile Money Statique & Non-régression Backoffice", () 
             quantity: 1,
             type: "produit",
             itemFrom: "boutique",
-            has_digital_link: false,
+            has_digital_link: true,
+            link: "null",
+          },
+          {
+            product_id: 6,
+            title: "Tallit",
+            price: 12000,
+            quantity: 1,
+            type: "ressource",
+            itemFrom: "boutique",
+            has_digital_link: true,
+            link: "null",
           },
         ],
       },

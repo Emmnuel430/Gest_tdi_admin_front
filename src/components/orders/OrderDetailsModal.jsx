@@ -131,21 +131,34 @@ const OrderDetailsModal = ({ order, onOrderUpdated }) => {
    * EXTRACTION DES METADATA
    **************************************************************************/
 
-  const metadata = order.metadata || {};
+  const metadata = currentOrder?.metadata || order?.metadata || {};
 
   // Produits commandés
   const cartDetails = Array.isArray(metadata.cart_details)
     ? metadata.cart_details
     : [];
 
-  // Détecte si la commande comporte au moins une ressource numérique de la bibliothèque
-  const hasDigitalItemInCart = cartDetails.some(
-    (item) =>
-      item?.type === "ressource" ||
-      item?.itemFrom === "bibliotheque" ||
-      Boolean(item?.has_digital_link) ||
-      Boolean(item?.link),
-  );
+  // Détecte si un article est réellement une ressource numérique de la bibliothèque
+  const isValidHttpUrl = (val) =>
+    typeof val === "string" && /^https?:\/\//i.test(val.trim());
+
+  const isLibraryResourceItem = (item) => {
+    const from = String(item?.itemFrom || "")
+      .trim()
+      .toLowerCase();
+
+    if (from === "boutique") {
+      return false;
+    }
+
+    if (from === "bibliotheque" || from === "bibliothèque") {
+      return true;
+    }
+
+    return item?.type === "ressource" && isValidHttpUrl(item?.link);
+  };
+
+  const hasDigitalItemInCart = cartDetails.some(isLibraryResourceItem);
   const hasLibraryResources =
     currentOrder.resource_delivery_status !== "not_applicable" &&
     (cartDetails.length > 0
